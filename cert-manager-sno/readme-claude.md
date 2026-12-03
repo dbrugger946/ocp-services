@@ -160,6 +160,7 @@ for Let's Encrypt expiry notifications, then:
 oc apply -f 02-clusterissuers.yaml
 ```
 
+### NOTE: Step 4 here is not needed really, and the file referenced has already been updated to work for Step 5
 ### 4. Request the cert — staging first
 
 `03-wildcard-certificate.yaml` should start pointed at **staging**. Apply it and

@@ -13,9 +13,11 @@ its 90-day lifetime.
 ## What you get
 
 - Wildcard cert `*.apps.dev-1.optimalpath.xyz` from Let's Encrypt
+- API server cert `api.dev-1.optimalpath.xyz` from Let's Encrypt
 - DNS-01 challenge solved automatically through Cloudflare
 - Automatic renewal, in-place secret rotation, router picks it up on its own
 - The OpenShift console cert is covered, since it's served through the router
+- `oc login` trusts the API cert without `--insecure-skip-tls-verify`
 
 ## Prerequisites
 
@@ -37,6 +39,7 @@ its 90-day lifetime.
 | `01-cloudflare-secret.yaml` | Cloudflare API token secret (do not commit the real token) |
 | `02-clusterissuers.yaml` | Let's Encrypt staging + prod ClusterIssuers |
 | `03-wildcard-certificate.yaml` | The `*.apps` wildcard Certificate request |
+| `04-api-certificate.yaml` | The API server Certificate request |
 
 ## Install
 
@@ -144,7 +147,52 @@ The router rolls automatically. Watch it:
 oc rollout status deployment/router-default -n openshift-ingress
 ```
 
-That's the last manual step, ever. From here cert-manager renews on its own.
+### 7. Request the API server cert
+
+```
+oc apply -f 04-api-certificate.yaml
+oc get certificate api-cert -n openshift-config -w
+```
+
+Wait for `READY=True` (same 1–3 minute wait as the wildcard). Verify it's
+a production cert:
+
+```
+oc get secret letsencrypt-api -n openshift-config \
+  -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -issuer
+```
+
+### 8. Patch the API server to use the cert (one time)
+
+```
+oc patch apiserver cluster --type=merge \
+  --patch '{"spec":{"servingCerts":{"namedCertificates":[{"names":["api.dev-1.optimalpath.xyz"],"servingCertificate":{"name":"letsencrypt-api"}}]}}}'
+```
+
+The kube-apiserver rolls automatically — this takes a few minutes on SNO:
+
+```
+oc get clusteroperators kube-apiserver -w
+```
+
+Wait until `PROGRESSING=False` and `AVAILABLE=True`. After rollout, verify:
+
+```
+oc login https://api.dev-1.optimalpath.xyz:6443
+```
+
+You should no longer need `--insecure-skip-tls-verify`. If you previously
+logged in with `--insecure-skip-tls-verify` or answered "y" to the insecure
+prompt, your kubeconfig may still have `insecure-skip-tls-verify: true`. Clean
+it up so `oc` uses the system trust store (which already has ISRG Root X1):
+
+```
+oc config set-cluster $(oc config view --minify -o jsonpath='{.clusters[0].name}') \
+  --insecure-skip-tls-verify=false
+```
+
+That's the last manual step, ever. From here cert-manager renews both certs
+on its own.
 
 ## Verify
 
@@ -194,12 +242,13 @@ should be clean.
 
 ## Renewal
 
-Nothing to do. cert-manager reissues at ~day 60 and rotates the
-`letsencrypt-wildcard` secret in place; the router reloads on the secret change.
-To confirm health at any time:
+Nothing to do. cert-manager reissues at ~day 60 and rotates both secrets in
+place; the router and API server reload on the secret change. To confirm
+health at any time:
 
 ```
 oc get certificate apps-wildcard -n openshift-ingress
+oc get certificate api-cert -n openshift-config
 ```
 
 `READY=True` with a `NOT AFTER` date in the future means you're covered.
@@ -268,6 +317,5 @@ Hard-won notes from real runs — skim these before you start.
 - Date-stamped resource names (`letsencrypt-ca-072026`) are **gone**.
   cert-manager owns one stable secret and rotates it in place.
 - The API server cert (`api.dev-1...`) is a separate endpoint, not covered by the
-  `*.apps` wildcard. It's managed by OpenShift's own rotation by default. If you
-  ever install a custom serving cert there, it would be a second `Certificate`
-  object targeting `openshift-config` — out of scope here.
+  `*.apps` wildcard. It has its own Certificate object (`04-api-certificate.yaml`)
+  targeting `openshift-config`.

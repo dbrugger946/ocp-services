@@ -208,7 +208,43 @@ oc patch ingresscontroller.operator default \
   -n openshift-ingress-operator
 ```
 
-That's the last manual step. cert-manager renews automatically from here.
+### 7. Request the API server cert
+
+```bash
+oc apply -f 04-api-certificate.yaml
+oc get certificate api-cert -n openshift-config -w
+```
+
+Wait for `READY=True`, then verify it's a production cert:
+
+```bash
+oc get secret letsencrypt-api -n openshift-config \
+  -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -issuer
+```
+
+### 8. Patch the API server to use the cert
+
+```bash
+oc patch apiserver cluster --type=merge \
+  --patch '{"spec":{"servingCerts":{"namedCertificates":[{"names":["api.dev-1.optimalpath.xyz"],"servingCertificate":{"name":"letsencrypt-api"}}]}}}'
+```
+
+Wait for the kube-apiserver to roll out:
+
+```bash
+oc get clusteroperators kube-apiserver -w
+```
+
+Once `PROGRESSING=False` and `AVAILABLE=True`, test with:
+
+```bash
+oc login https://api.dev-1.optimalpath.xyz:6443
+```
+
+No more `--insecure-skip-tls-verify` needed.
+
+That's the last manual step. cert-manager renews both certs automatically from
+here.
 
 ## Files Modified
 
@@ -217,4 +253,5 @@ That's the last manual step. cert-manager renews automatically from here.
 | `01-cloudflare-secret.yaml` | Zone reference updated to `optimalpath.xyz` |
 | `02-clusterissuers.yaml` | Email set to `YOUR_EMAIL_HERE` (replace before applying) |
 | `03-wildcard-certificate.yaml` | Domain changed to `*.apps.dev-1.optimalpath.xyz` |
+| `04-api-certificate.yaml` | API server cert for `api.dev-1.optimalpath.xyz` |
 | `00-operator-subscription.yaml` | No changes needed |

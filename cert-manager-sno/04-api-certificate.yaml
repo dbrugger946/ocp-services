@@ -1,0 +1,27 @@
+---
+# =============================================================================
+# API Server Certificate for SNO
+#
+# cert-manager requests a Let's Encrypt cert for api.dev-1.optimalpath.xyz
+# via DNS-01 Cloudflare, writes it to the letsencrypt-api secret in
+# openshift-config. The APIServer resource is then patched (once) to serve
+# this cert on the api endpoint. cert-manager handles renewal automatically.
+# =============================================================================
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: api-cert
+  namespace: openshift-config
+spec:
+  secretName: letsencrypt-api
+
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+
+  commonName: api.dev-1.optimalpath.xyz
+  dnsNames:
+    - api.dev-1.optimalpath.xyz
+
+  duration: 2160h    # 90 days
+  renewBefore: 720h  # 30 days

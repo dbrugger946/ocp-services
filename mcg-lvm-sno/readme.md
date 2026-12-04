@@ -25,7 +25,8 @@ Ceph — MCG uses `lvms-vg1` directly for its database PVC.
 - The `lvms-vg1` volume is a **dedicated 140GB LVM slice** from the Fedora
   host's storage pool (the cluster VM's OS and workloads run on a separate
   LVM volume). The NooBaa database PVC is sized to 20Gi in
-  `odf/mcg/noobaa-patch.yaml` — adjust if your capacity budget is different.
+  `odf/mcg/storagecluster.yaml` — adjust the `noobaa-db-vol` storage
+  request if your capacity budget is different.
 
 ## Directory structure
 
@@ -39,7 +40,6 @@ mcg-lvm-sno/
 │   │   └── kustomization.yaml
 │   ├── mcg/
 │   │   ├── storagecluster.yaml         # StorageCluster in standalone MCG mode (lvms-vg1)
-│   │   ├── noobaa-patch.yaml           # Sets NooBaa DB PVC size to 20Gi
 │   │   └── kustomization.yaml
 │   ├── deploy-operator.sh              # Script to deploy just the operator
 │   ├── deploy-mcg.sh                   # Script to deploy operator + MCG
@@ -99,18 +99,13 @@ oc apply -k odf/mcg/
 ```
 
 This creates a StorageCluster in `standalone` reconcile mode — only the
-Multi-Cloud Gateway (NooBaa) is deployed. No Ceph is involved; the NooBaa
-database PVC is provisioned directly from the `lvms-vg1` storage class.
+Multi-Cloud Gateway (NooBaa) is deployed. No Ceph is involved. The DB PVC
+size is set to 20Gi via `resources.noobaa-db-vol` in
+`odf/mcg/storagecluster.yaml`.
 
-Wait for the NooBaa CR to be created by the operator, then patch the DB PVC
-size to 20Gi (the default is 50Gi). To use a different size, edit the
-`dbVolumeResources.requests.storage` value in `odf/mcg/noobaa-patch.yaml`
-before applying.
-
-```
-oc wait noobaa/noobaa -n openshift-storage --for=jsonpath='{.kind}'=NooBaa --timeout=120s
-oc apply -f odf/mcg/noobaa-patch.yaml
-```
+> **Note:** The operator creates a 2-instance PostgreSQL HA cluster (primary +
+> replica). This is enforced by the ODF operator and cannot be reduced to a
+> single instance on SNO. The two DB PVCs use 40Gi total.
 
 Watch the NooBaa system come up:
 
@@ -187,14 +182,12 @@ bucket credentials and endpoint details your application can consume.
   not exist.
 
 - **DB PVC wrong size**: If you need to resize the database PVC, delete
-  the NooBaa system, update the size in `odf/mcg/noobaa-patch.yaml`,
-  and recreate:
+  the NooBaa system and recreate:
 
   ```
   oc delete storagecluster ocs-storagecluster -n openshift-storage
   oc delete pvc -l app=noobaa -n openshift-storage
   oc apply -k odf/mcg/
-  oc apply -f odf/mcg/noobaa-patch.yaml
   ```
 
 - **Operator CSV not appearing**: Confirm the catalog source is healthy —

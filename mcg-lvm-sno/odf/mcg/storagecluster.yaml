@@ -7,3 +7,7 @@ spec:
   multiCloudGateway:
     dbStorageClassName: lvms-vg1
     reconcileStrategy: standalone
+  resources:
+    noobaa-db-vol:
+      requests:
+        storage: 20Gi

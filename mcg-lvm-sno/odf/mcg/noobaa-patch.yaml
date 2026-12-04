@@ -1,0 +1,9 @@
+apiVersion: noobaa.io/v1alpha1
+kind: NooBaa
+metadata:
+  name: noobaa
+  namespace: openshift-storage
+spec:
+  dbVolumeResources:
+    requests:
+      storage: 20Gi

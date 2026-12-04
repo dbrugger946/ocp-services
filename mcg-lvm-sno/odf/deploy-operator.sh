@@ -10,4 +10,4 @@ await_resource_ready storageclusters
 await_resource_ready objectbucketclaims
 
 oc patch console.operator.openshift.io cluster \
-    --type=json -p='[{"op": "add", "path": "/spec/plugins/-", "value": "odf-console"}]'
+    --type=merge -p='{"spec":{"plugins":["odf-console"]}}'

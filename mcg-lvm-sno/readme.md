@@ -25,7 +25,7 @@ Ceph — MCG uses `lvms-vg1` directly for its database PVC.
 - The `lvms-vg1` volume is a **dedicated 140GB LVM slice** from the Fedora
   host's storage pool (the cluster VM's OS and workloads run on a separate
   LVM volume). The NooBaa database PVC is sized to 20Gi in
-  `noobaa/noobaa-patch.yaml` — adjust if your capacity budget is different.
+  `odf/mcg/noobaa-patch.yaml` — adjust if your capacity budget is different.
 
 ## Directory structure
 
@@ -39,22 +39,12 @@ mcg-lvm-sno/
 │   │   └── kustomization.yaml
 │   ├── mcg/
 │   │   ├── storagecluster.yaml         # StorageCluster in standalone MCG mode (lvms-vg1)
+│   │   ├── noobaa-patch.yaml           # Sets NooBaa DB PVC size to 20Gi
 │   │   └── kustomization.yaml
 │   ├── deploy-operator.sh              # Script to deploy just the operator
 │   ├── deploy-mcg.sh                   # Script to deploy operator + MCG
 │   ├── test.sh                         # Bucket test script
 │   └── README.md                       # General ODF notes
-├── noobaa/                             # NooBaa CLI tools and tuning
-│   ├── noobaa-patch.yaml               # Tunes NooBaa resources and DB PVC size for SNO
-│   ├── deploy.sh                       # NooBaa standalone deploy script
-│   ├── install-cli.sh                  # Installs the noobaa CLI
-│   ├── upgrade.sh                      # Upgrade script
-│   ├── system/                         # Backing store and bucket class resources
-│   │   ├── backingstore.yaml
-│   │   ├── bucketclass.yaml
-│   │   ├── aws-secret.yaml.tpl
-│   │   └── kustomization.yaml
-│   └── README.md                       # NooBaa usage tips and S3 access
 └── readme.md
 ```
 
@@ -80,12 +70,26 @@ Confirm the ODF operator pods are running:
 oc get pods -n openshift-storage
 ```
 
+Enable the ODF console plugin so the Storage dashboard appears in the
+OpenShift web console:
+
+```
+oc patch console.operator.openshift.io cluster \
+  --type=merge -p='{"spec":{"plugins":["odf-console"]}}'
+```
+
 ### 2. Label the node for ODF
 
 ODF requires at least one node with the storage label:
 
 ```
-oc label nodes --all cluster.ocs.openshift.io/openshift-storage=
+oc label nodes --all cluster.ocs.openshift.io/openshift-storage=''
+```
+
+Verify the label was applied:
+
+```
+oc get nodes --show-labels | grep cluster.ocs.openshift.io/openshift-storage= | cut -d' ' -f1
 ```
 
 ### 3. Create the StorageCluster (MCG-only)
@@ -98,6 +102,16 @@ This creates a StorageCluster in `standalone` reconcile mode — only the
 Multi-Cloud Gateway (NooBaa) is deployed. No Ceph is involved; the NooBaa
 database PVC is provisioned directly from the `lvms-vg1` storage class.
 
+Wait for the NooBaa CR to be created by the operator, then patch the DB PVC
+size to 20Gi (the default is 50Gi). To use a different size, edit the
+`dbVolumeResources.requests.storage` value in `odf/mcg/noobaa-patch.yaml`
+before applying.
+
+```
+oc wait noobaa/noobaa -n openshift-storage --for=jsonpath='{.kind}'=NooBaa --timeout=120s
+oc apply -f odf/mcg/noobaa-patch.yaml
+```
+
 Watch the NooBaa system come up:
 
 ```
@@ -107,19 +121,6 @@ oc get noobaa -n openshift-storage -w
 Wait until the `Phase` shows `Ready`. This typically takes 3–5 minutes as it
 creates the database PVC, deploys the core and endpoint pods, and initializes
 the default backing store.
-
-### 4. Tune NooBaa resources for SNO (recommended)
-
-The default NooBaa database PVC is 50Gi. Apply the patch to size the DB PVC
-to 20Gi (appropriate for the 140GB volume) and lower CPU/memory requests:
-
-```
-oc apply -f noobaa/noobaa-patch.yaml
-```
-
-> **Note:** Apply this promptly after the StorageCluster is created. If the
-> NooBaa operator has already provisioned a 50Gi PVC, you will need to delete
-> and recreate it — see [Troubleshooting](#troubleshooting).
 
 ## Verify
 
@@ -185,14 +186,15 @@ bucket credentials and endpoint details your application can consume.
   LVMS volume group may be out of space or the `lvms-vg1` StorageClass may
   not exist.
 
-- **DB PVC too large**: If the default 50Gi PVC was created before you
-  applied the patch, delete the NooBaa system and recreate:
+- **DB PVC wrong size**: If you need to resize the database PVC, delete
+  the NooBaa system, update the size in `odf/mcg/noobaa-patch.yaml`,
+  and recreate:
 
   ```
   oc delete storagecluster ocs-storagecluster -n openshift-storage
   oc delete pvc -l app=noobaa -n openshift-storage
   oc apply -k odf/mcg/
-  oc apply -f noobaa/noobaa-patch.yaml
+  oc apply -f odf/mcg/noobaa-patch.yaml
   ```
 
 - **Operator CSV not appearing**: Confirm the catalog source is healthy —

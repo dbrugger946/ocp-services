@@ -1,0 +1,31 @@
+apiVersion: ols.openshift.io/v1alpha1
+kind: OLSConfig
+metadata:
+  name: cluster
+spec:
+  llm:
+    providers:
+      - name: maas-provider
+        type: rhoai_vllm # Or 'openai' depending on your MaaS gateway setup
+        url: "https://<YOUR_MAAS_GATEWAY_URL>/v1"
+        credentialsSecretRef:
+          name: external-llm-secret # Must exist in the openshift-lightspeed namespace
+        models:
+          - name: Qwen3.8-27B
+            contextWindowSize: 32768
+            maxTokensForResponse: 4096
+  ols:
+    defaultProvider: maas-provider
+    defaultModel: Qwen3.8-27B
+    # 1. Enable built-in Kubernetes/OpenShift MCP cluster introspection (true by default in 1.1+)
+    introspectionEnabled: true
+    # 2. Enable persistent chat history via operator-managed PostgreSQL
+    conversationCache:
+      type: postgres
+      postgres:
+        sharedBuffers: 256MB
+        maxConnections: 2000
+    # 3. Provision a PVC for PostgreSQL persistence (omit 'class' to use the cluster default StorageClass)
+    storage:
+      size: 2Gi
+      # class: gp3-csi # Uncomment and specify if you don't have a default StorageClass

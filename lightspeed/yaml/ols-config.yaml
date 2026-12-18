@@ -1,0 +1,19 @@
+apiVersion: ols.openshift.io/v1alpha1
+kind: OLSConfig
+metadata:
+  name: cluster
+spec:
+  llm:
+    providers:
+      - name: my-external-provider
+        type: openai
+        url: "https://maas-rhdp.apps.maas.redhatworkshops.io/v1" # Replace with your external LLM endpoint
+        credentialsSecretRef:
+          name: external-llm-secret
+        models:
+          - name: qwen3.8-27B
+            contextWindowSize: 32768
+            maxTokensForResponse: 4096   
+  ols:
+    defaultProvider: my-external-provider
+    defaultModel: qwen38-27b
